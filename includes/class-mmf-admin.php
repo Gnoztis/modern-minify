@@ -2659,8 +2659,36 @@ final class MMF_Admin {
 		$missing = (int) $stats['image_missing'] + (int) $stats['avatar_missing'];
 		$disk    = MMF_Images::disk_stats();
 
-		if ( $missing > 0 ) {
-			echo '<p class="mmf-alert mmf-alert--error" role="alert">' . esc_html( sprintf( __( 'Есть картинки без WebP: %d запроса. Запустите массовую конвертацию.', 'modern-minify' ), $missing ) ) . ' <a href="#mmf-webp-bulk">' . esc_html__( 'К массовой конвертации', 'modern-minify' ) . '</a></p>';
+		// The counters above count requests, not files: one image served a thousand
+		// times looked like a thousand problems. The honest figure comes from the
+		// disk, is cached for ten minutes and is refreshed after every batch.
+		$pending = get_transient( 'mmf_pending_webp' );
+
+		if ( ! is_array( $pending ) ) {
+			$pending = MMF_Images::pending_on_disk( 5000 );
+			set_transient( 'mmf_pending_webp', $pending, 10 * MINUTE_IN_SECONDS );
+		}
+
+		// A batch on every visit of this screen: the cron is the main path, but a
+		// site with WP-Cron disabled must still make progress.
+		if ( (int) $pending['missing'] > 0 && ! get_transient( 'mmf_disk_batch_throttle' ) ) {
+			set_transient( 'mmf_disk_batch_throttle', 1, 2 * MINUTE_IN_SECONDS );
+			$converted = MMF_Images::convert_on_disk( 6, 25 );
+
+			if ( $converted > 0 ) {
+				delete_transient( 'mmf_pending_webp' );
+				$pending = MMF_Images::pending_on_disk( 5000 );
+				set_transient( 'mmf_pending_webp', $pending, 10 * MINUTE_IN_SECONDS );
+			}
+		}
+
+		if ( (int) $pending['missing'] > 0 ) {
+			echo '<p class="mmf-alert mmf-alert--error" role="alert">' . esc_html( sprintf(
+				/* translators: 1: files without a copy, 2: files inspected. */
+				__( 'Файлов без копии WebP: %1$d (проверено %2$d). Конвертация идёт в фоне: по крону и при открытии этой страницы.', 'modern-minify' ),
+				(int) $pending['missing'],
+				(int) $pending['checked']
+			) ) . ( ! empty( $pending['capped'] ) ? ' ' . esc_html__( 'Проверка остановлена на лимите.', 'modern-minify' ) : '' ) . ' <a href="#mmf-webp-bulk">' . esc_html__( 'Массовая конвертация', 'modern-minify' ) . '</a></p>';
 		}
 
 		echo '<p class="description">' . esc_html( sprintf( __( 'Найдено готовых WebP на диске: %d', 'modern-minify' ), (int) $disk['files'] ) ) . '</p>';

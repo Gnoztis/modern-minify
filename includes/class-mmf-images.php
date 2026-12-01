@@ -1011,8 +1011,112 @@ final class MMF_Images {
 		return $done;
 	}
 
+	/**
+	 * Iterator over the image files in uploads, skipping our own folders.
+	 *
+	 * The library scan only sees attachments. A theme image, an upload made
+	 * outside the media library and an imported file are on disk and are served
+	 * like any other, so the background job has to see them too.
+	 *
+	 * @return iterable<string> Absolute paths.
+	 */
+	private static function image_files_on_disk(): iterable {
+		$uploads = wp_upload_dir( null, false );
+		$base    = is_array( $uploads ) && empty( $uploads['error'] ) ? (string) ( $uploads['basedir'] ?? '' ) : '';
+
+		if ( '' === $base || ! is_dir( $base ) ) {
+			return;
+		}
+
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveCallbackFilterIterator(
+				new RecursiveDirectoryIterator( $base, FilesystemIterator::SKIP_DOTS ),
+				static function ( $file ) {
+					$name = $file->getFilename();
+
+					if ( $file->isDir() ) {
+						return 'mmf' !== $name && 'mmf-fonts' !== $name && 'cache' !== $name;
+					}
+
+					return 1 === preg_match( '/\.(?:jpe?g|png)$/i', $name );
+				}
+			),
+			RecursiveIteratorIterator::LEAVES_ONLY
+		);
+
+		foreach ( $iterator as $file ) {
+			yield $file->getPathname();
+		}
+	}
+
+	/**
+	 * Number of image files without a usable WebP copy, capped for speed.
+	 *
+	 * The counter on the screen used to be a request counter: the same missing
+	 * file seen a thousand times looked like a thousand files. This walks the
+	 * disk instead, stops at the cap and reports real files.
+	 *
+	 * @param int $limit Maximum files to inspect.
+	 * @return array{missing:int,checked:int,capped:bool}
+	 */
+	public static function pending_on_disk( int $limit = 5000 ): array {
+		$missing = 0;
+		$checked = 0;
+		$capped  = false;
+		$start   = microtime( true );
+
+		foreach ( self::image_files_on_disk() as $file ) {
+			$checked++;
+
+			if ( ! self::usable_sidecar( $file ) ) {
+				$missing++;
+			}
+
+			if ( $checked >= $limit || ( microtime( true ) - $start ) > 4 ) {
+				$capped = true;
+				break;
+			}
+		}
+
+		return array( 'missing' => $missing, 'checked' => $checked, 'capped' => $capped );
+	}
+
+	/**
+	 * Converts image files found on disk until the budget runs out.
+	 *
+	 * @param int $seconds Time budget.
+	 * @param int $max     Maximum files per run.
+	 * @return int Files converted.
+	 */
+	public static function convert_on_disk( int $seconds = 20, int $max = 100 ): int {
+		$done  = 0;
+		$start = microtime( true );
+		$jpg   = (int) MMF_Config::get( 'image_quality_jpeg', 75 );
+		$png   = (int) MMF_Config::get( 'image_quality_png', 75 );
+
+		foreach ( self::image_files_on_disk() as $file ) {
+			if ( $done >= $max || ( microtime( true ) - $start ) > $seconds ) {
+				break;
+			}
+
+			if ( self::usable_sidecar( $file ) ) {
+				continue;
+			}
+
+			$is_png = 'png' === strtolower( (string) pathinfo( $file, PATHINFO_EXTENSION ) );
+
+			if ( self::convert_to( $file, self::sidecar( $file ), $is_png ? $png : $jpg, $is_png ) ) {
+				$done++;
+			}
+		}
+
+		return $done;
+	}
+
 	public static function cron_process(): void {
 		self::rebuild_sidecars();
+
+		self::convert_on_disk( 10, 60 );
 
 		$jobs = get_option( self::JOBS_OPTION, array() );
 		$jobs = is_array( $jobs ) ? $jobs : array();
