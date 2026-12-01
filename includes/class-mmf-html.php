@@ -138,12 +138,44 @@ final class MMF_HTML {
 		$tokens = self::tokenize( $html );
 		$out    = '';
 
+		// An author escape hatch, the same idea Clearfy Pro documents: a fragment
+		// wrapped in these comments is copied byte for byte. Ad units and counters
+		// break when whitespace inside their snippets is touched, and the editor
+		// who pasted them has no other way to say so.
+		$opt_out = false !== stripos( $html, '<!--/mmf-no-minify-->' ) || false !== stripos( $html, '<!--mmf-no-minify-->' );
+		$verbatim = false;
+
 		// A whitespace run is pending until the next significant token decides
 		// whether it is rendered at all.
 		$pending     = false;
 		$prev_inline = false;
 
 		foreach ( $tokens as $token ) {
+			if ( $opt_out && 'comment' === $token['type'] ) {
+				$marker = strtolower( (string) preg_replace( '/s+/', '', $token['raw'] ) );
+
+				if ( '<!--/mmf-no-minify-->' === $marker ) {
+					$verbatim    = false;
+					$prev_inline = false;
+					$pending     = false;
+
+					continue;
+				}
+
+				if ( '<!--mmf-no-minify-->' === $marker ) {
+					$verbatim    = true;
+					$pending     = false;
+					$prev_inline = false;
+
+					continue;
+				}
+			}
+
+			if ( $verbatim ) {
+				$out .= (string) $token['raw'];
+				continue;
+			}
+
 			switch ( $token['type'] ) {
 				case 'text':
 					$raw  = $token['raw'];
@@ -178,7 +210,12 @@ final class MMF_HTML {
 						$out .= ' ';
 					}
 
-					$out        .= $token['raw'];
+					// class="", id="" and style="" carry no information: the attribute
+					// is present but empty, which only costs bytes.
+					$raw         = self::strip_empty_attributes( (string) $token['raw'] );
+					$raw         = self::strip_legacy_attributes( $raw, (string) $token['name'] );
+
+					$out        .= $raw;
 					$prev_inline = $inline;
 					$pending     = false;
 					continue 2;
@@ -421,4 +458,46 @@ final class MMF_HTML {
 	private static function is_inline( string $name ): bool {
 		return ! in_array( $name, self::BLOCK_ELEMENTS, true );
 	}
+
+	/**
+	 * Removes attributes that are present but empty.
+	 *
+	 * Only cosmetic ones: an empty class, id, style, title or data-* attribute has
+		 * no effect, while an empty alt, src, href, action, value or content is part
+	 * of the markup contract and stays.
+	 *
+	 * @param string $tag Full tag.
+	 */
+	private static function strip_empty_attributes( string $tag ): string {
+		$stripped = preg_replace(
+			'/\s(?:class|id|style|title|data-[a-z0-9_-]+)\s*=\s*(["\'])\1/i',
+			'',
+			$tag
+		);
+
+		return is_string( $stripped ) ? $stripped : $tag;
+	}
+
+
+	/**
+	 * Removes attributes that only restate a default.
+	 *
+	 * A classic script is JavaScript without saying so, and `language` has been
+	 * obsolete for twenty years. A module or a template type is left alone: the
+	 * type is what makes it one.
+	 *
+	 * @param string $tag  Full tag.
+	 * @param string $name Lower-cased element name.
+	 */
+	private static function strip_legacy_attributes( string $tag, string $name ): string {
+		if ( 'script' !== $name ) {
+			return $tag;
+		}
+
+		$cleaned = preg_replace( '#\s+language\s*=\s*["\']?javascript["\']?#i', '', $tag );
+		$cleaned = is_string( $cleaned ) ? $cleaned : $tag;
+
+		return (string) preg_replace( '#\s+type\s*=\s*["\'](?:text|application)/(?:javascript|ecmascript|x-javascript)["\']#i', '', $cleaned );
+	}
+
 }
