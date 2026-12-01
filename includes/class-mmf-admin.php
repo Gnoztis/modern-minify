@@ -2625,20 +2625,84 @@ final class MMF_Admin {
 			'cwebp'   => __( 'альфа, lossless и качество; внешний бинарь', 'modern-minify' ),
 		);
 
+		// Converter first: it decides whether anything below can work at all.
 		echo '<section class="mmf-card"><h2 class="mmf-section-title">' . esc_html__( 'Конвертер', 'modern-minify' ) . '</h2>';
 
 		if ( '' === $method ) {
 			echo '<p class="mmf-alert mmf-alert--error" role="alert">' . esc_html__( 'Ни Imagick, ни GD с WebP, ни cwebp не найдены. Конвертация недоступна, настройки ниже ничего не меняют. Нужно расширение PHP с поддержкой WebP или бинарь cwebp.', 'modern-minify' ) . '</p>';
 		} else {
 			echo '<p><strong>' . esc_html( $labels[ $method ] ?? $method ) . '</strong> — ' . esc_html( $abilities[ $method ] ?? '' ) . '</p>';
-			echo '<p class="description">' . esc_html__( 'Определяется один раз при первом запросе. Порядок выбора: Imagick, затем GD, затем cwebp.', 'modern-minify' ) . '</p>';
 		}
 
 		echo '</section>';
 
+		$missing = (int) $stats['image_missing'] + (int) $stats['avatar_missing'];
+		$jobs    = (array) get_option( MMF_Images::JOBS_OPTION, array() );
+
+		$fmt = static function ( $value, $zero = '—' ) {
+			return (int) $value > 0 ? (string) (int) $value : $zero;
+		};
+
+		echo '<div class="mmf-status-columns">';
+
+		self::status_group(
+			__( 'Счётчики WebP', 'modern-minify' ),
+			array(
+				__( 'Создано', 'modern-minify' )           => $fmt( $stats['image_created'] ),
+				__( 'Пересоздано', 'modern-minify' )       => $fmt( $stats['image_recreated'] ),
+				__( 'WebP уже был', 'modern-minify' )      => $fmt( $stats['image_reused'] ),
+				__( 'Исходник уже WebP', 'modern-minify' ) => $fmt( $stats['image_webp_existing'] ),
+				__( 'Отдано', 'modern-minify' )            => $fmt( $stats['image_served'] ),
+				__( 'В очереди', 'modern-minify' )         => (string) count( $jobs ),
+			)
+		);
+
+		self::status_group(
+			__( 'Ошибки и пропуски', 'modern-minify' ),
+			array(
+				__( 'Сэкономлено, КБ', 'modern-minify' )        => $fmt( (int) round( (int) $stats['image_saved'] / 1024 ) ),
+				__( 'Ошибок', 'modern-minify' )                 => $fmt( $stats['image_errors'] ),
+				__( 'Не отдано: файла нет', 'modern-minify' )   => $fmt( $missing ),
+				__( 'Аватаров WebP', 'modern-minify' )          => $fmt( $stats['avatar_webp'] ),
+				__( 'Пропущено: меньше 10 КБ', 'modern-minify' ) => $fmt( $stats['image_small'] ),
+				__( 'Пропущено: WebP больше', 'modern-minify' ) => $fmt( $stats['image_bigger'] ),
+			)
+		);
+
+		echo '</div>';
+
+		echo '<div class="mmf-status-columns">';
+
+		$disk = MMF_Images::disk_stats();
+
+		self::status_group(
+			__( 'Копии на диске', 'modern-minify' ),
+			array(
+				__( 'Готовых WebP', 'modern-minify' ) => (string) (int) $disk['files'],
+				__( 'Занято, МБ', 'modern-minify' )   => number_format( $disk['bytes'] / 1048576, 1, '.', ' ' ),
+			)
+		);
+
+		$last_q    = (int) get_option( MMF_Images::LAST_QUEUE_OPTION, 0 );
+		$last_cron = (int) get_option( MMF_Images::LAST_CRON_OPTION, 0 );
+		$cron_done = (int) get_option( MMF_Images::LAST_CRON_COUNT, 0 );
+		$never     = __( 'ещё не было', 'modern-minify' );
+
+		self::status_group(
+			__( 'Фоновая конвертация', 'modern-minify' ),
+			array(
+				__( 'В очереди', 'modern-minify' )      => (string) count( $jobs ),
+				__( 'Очередь, время', 'modern-minify' ) => $last_q > 0 ? (string) wp_date( 'Y-m-d H:i:s', $last_q ) : $never,
+				__( 'Cron, время', 'modern-minify' )    => $last_cron > 0 ? (string) wp_date( 'Y-m-d H:i:s', $last_cron ) : $never,
+				__( 'Cron, файлов', 'modern-minify' )   => (string) $cron_done,
+			)
+		);
+
+		echo '</div>';
+
 		echo '<section class="mmf-card mmf-bulk" id="mmf-webp-bulk" data-nonce="' . esc_attr( wp_create_nonce( self::BULK_NONCE ) ) . '">';
 		echo '<h2 class="mmf-section-title">' . esc_html__( 'Массовая конвертация', 'modern-minify' ) . '</h2>';
-		echo '<p class="description">' . esc_html__( 'Только JPEG и PNG без свежей WebP-копии. Пакетами по 20 вложений, только в админке; уже готовые пропускаются.', 'modern-minify' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Только JPEG и PNG без свежей WebP-копии. Пакетами по 20 вложений, только в админке; уже готовые пропускаются. Фоновая конвертация идёт по крону, кнопка нужна, чтобы не ждать.', 'modern-minify' ) . '</p>';
 		echo '<p class="mmf-bulk__text" id="mmf-webp-progress">' . esc_html__( 'обработано 0 из 0', 'modern-minify' ) . '</p>';
 		echo '<div class="mmf-progress" id="mmf-webp-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="mmf-progress__bar"></div></div>';
 		echo '<p class="description" id="mmf-webp-counts"></p>';
@@ -2655,105 +2719,6 @@ final class MMF_Admin {
 		echo '<li>' . esc_html__( 'Оригиналы не изменяются и не удаляются; копия удаляется вместе с вложением или кнопкой ниже.', 'modern-minify' ) . '</li>';
 		echo '<li>' . esc_html__( 'Отдача — только браузерам с Accept: image/webp и только при существующей свежей копии.', 'modern-minify' ) . '</li>';
 		echo '</ul></section>';
-
-		$missing = (int) $stats['image_missing'] + (int) $stats['avatar_missing'];
-		$disk    = MMF_Images::disk_stats();
-
-		// The counters above count requests, not files: one image served a thousand
-		// times looked like a thousand problems. The honest figure comes from the
-		// disk, is cached for ten minutes and is refreshed after every batch.
-		$pending = get_transient( 'mmf_pending_webp' );
-
-		if ( ! is_array( $pending ) ) {
-			$pending = MMF_Images::pending_on_disk( 5000 );
-			set_transient( 'mmf_pending_webp', $pending, 10 * MINUTE_IN_SECONDS );
-		}
-
-		// A batch on every visit of this screen: the cron is the main path, but a
-		// site with WP-Cron disabled must still make progress.
-		if ( (int) $pending['missing'] > 0 && ! get_transient( 'mmf_disk_batch_throttle' ) ) {
-			set_transient( 'mmf_disk_batch_throttle', 1, 2 * MINUTE_IN_SECONDS );
-			$converted = MMF_Images::convert_on_disk( 6, 25 );
-
-			if ( $converted > 0 ) {
-				delete_transient( 'mmf_pending_webp' );
-				$pending = MMF_Images::pending_on_disk( 5000 );
-				set_transient( 'mmf_pending_webp', $pending, 10 * MINUTE_IN_SECONDS );
-			}
-		}
-
-		if ( (int) $pending['missing'] > 0 ) {
-			echo '<p class="mmf-alert mmf-alert--error" role="alert">' . esc_html( sprintf(
-				/* translators: 1: files without a copy, 2: files inspected. */
-				__( 'Файлов без копии WebP: %1$d (проверено %2$d). Конвертация идёт в фоне: по крону и при открытии этой страницы.', 'modern-minify' ),
-				(int) $pending['missing'],
-				(int) $pending['checked']
-			) ) . ( ! empty( $pending['capped'] ) ? ' ' . esc_html__( 'Проверка остановлена на лимите.', 'modern-minify' ) : '' ) . ' <a href="#mmf-webp-bulk">' . esc_html__( 'Массовая конвертация', 'modern-minify' ) . '</a></p>';
-		}
-
-		echo '<p class="description">' . esc_html( sprintf( __( 'Найдено готовых WebP на диске: %d', 'modern-minify' ), (int) $disk['files'] ) ) . '</p>';
-		echo '<p class="description">' . esc_html( sprintf( __( 'На диске: %1$d файлов, %2$s МБ', 'modern-minify' ), (int) $disk['files'], number_format( $disk['bytes'] / 1048576, 1, '.', ' ' ) ) ) . '</p>';
-
-		$jobs      = (array) get_option( MMF_Images::JOBS_OPTION, array() );
-		$last_q    = (int) get_option( MMF_Images::LAST_QUEUE_OPTION, 0 );
-		$last_cron = (int) get_option( MMF_Images::LAST_CRON_OPTION, 0 );
-		$cron_done = (int) get_option( MMF_Images::LAST_CRON_COUNT, 0 );
-
-		echo '<p class="description">' . esc_html( sprintf( __( 'В очереди: %d; последняя обработка очереди: %s; последний cron: %s (%d файлов).', 'modern-minify' ), count( $jobs ), $last_q > 0 ? (string) wp_date( 'Y-m-d H:i:s', $last_q ) : __( 'ещё не было', 'modern-minify' ), $last_cron > 0 ? (string) wp_date( 'Y-m-d H:i:s', $last_cron ) : __( 'ещё не было', 'modern-minify' ), $cron_done ) ) . '</p>';
-
-		if ( (bool) MMF_Config::get( 'image_webp_ondemand', false ) && array() !== $jobs && ( time() - max( $last_q, $last_cron ) ) > 3600 ) {
-			echo '<p class="mmf-alert mmf-alert--error" role="alert">' . esc_html__( 'PHP на сайте исполняется редко (кеш страниц) — запустите массовую конвертацию.', 'modern-minify' ) . '</p>';
-		}
-
-		$avatars = self::avatar_file_stats();
-
-		self::status_group(
-			__( 'Почему не WebP', 'modern-minify' ),
-			array(
-				__( 'Аватаров на сайте', 'modern-minify' )       => (string) (int) $avatars['total'],
-				__( 'С копией WebP', 'modern-minify' )           => (string) (int) $avatars['with_copy'],
-				__( 'Без копии', 'modern-minify' )               => (string) (int) $avatars['without'],
-				__( 'Нет поддержки WebP в PHP', 'modern-minify' ) => (string) (int) $stats['avatar_fail_support'],
-				__( 'Не JPEG/PNG', 'modern-minify' )             => (string) (int) $stats['avatar_fail_type'],
-				__( 'Ошибка записи', 'modern-minify' )           => (string) (int) $stats['avatar_fail_write'],
-				__( 'Файл не найден', 'modern-minify' )          => (string) (int) $stats['avatar_fail_missing'],
-				__( 'Внешний URL', 'modern-minify' )             => (string) (int) $stats['avatar_fail_external'],
-				__( 'Конвертер', 'modern-minify' )               => '' !== MMF_Images::method() ? MMF_Images::method() : __( 'недоступен', 'modern-minify' ),
-			)
-		);
-
-
-		$fmt = static function ( $value ) {
-			return (int) $value > 0 ? (string) (int) $value : '—';
-		};
-
-		echo '<div class="mmf-status-columns">';
-
-		self::status_group(
-			__( 'Счётчики WebP', 'modern-minify' ),
-			array(
-				__( 'Создано', 'modern-minify' )              => $fmt( $stats['image_created'] ),
-				__( 'Пересоздано', 'modern-minify' )          => $fmt( $stats['image_recreated'] ),
-				__( 'WebP уже был', 'modern-minify' )         => $fmt( $stats['image_reused'] ),
-				__( 'Исходник уже WebP', 'modern-minify' )    => $fmt( $stats['image_webp_existing'] ),
-				__( 'Отдано', 'modern-minify' )               => $fmt( $stats['image_served'] ),
-				__( 'В очереди', 'modern-minify' )            => $fmt( $stats['convert_queued'] ),
-			)
-		);
-
-		self::status_group(
-			__( 'Ошибки и пропуски', 'modern-minify' ),
-			array(
-				__( 'Сэкономлено, КБ', 'modern-minify' )      => $fmt( (int) round( (int) $stats['image_saved'] / 1024 ) ),
-				__( 'Ошибок', 'modern-minify' )               => $fmt( $stats['image_errors'] ),
-				__( 'Не отдано: файла нет', 'modern-minify' ) => $fmt( $missing ),
-				__( 'Аватаров WebP', 'modern-minify' )        => $fmt( $stats['avatar_webp'] ),
-				__( 'Пропущено: меньше 10 КБ', 'modern-minify' ) => $fmt( $stats['image_small'] ),
-				__( 'Пропущено: WebP больше', 'modern-minify' ) => $fmt( $stats['image_bigger'] ),
-			)
-		);
-
-		echo '</div>';
 
 		$webp_url = wp_nonce_url(
 			add_query_arg(

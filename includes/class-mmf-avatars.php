@@ -201,28 +201,16 @@ final class MMF_Avatars {
 			return $url;
 		}
 
-		$quality = max( 60, min( 95, (int) MMF_Config::get( 'avatar_quality', 82 ) ) );
 		$sidecar = $file . '.webp';
 
-		if ( ! is_file( $sidecar ) && (bool) MMF_Config::get( 'image_webp_ondemand', false ) ) {
-			MMF_Images::enqueue( $file );
+		// A page is never the place to convert: a visitor must not wait for an
+		// image. The copy is made by the cron job or by the bulk button, and until
+		// it exists the original is served.
+		if ( ! is_file( $sidecar ) ) {
+			MMF_Stats::increment( 'avatar_missing' );
+			self::$done[ $url ] = $url;
 
 			return $url;
-		}
-
-		// The copy lives next to the avatar, not in the clearable cache: a cache
-		// reset must not turn a cached page's avatar into a 404.
-		if ( ! is_file( $sidecar ) ) {
-			$ok = class_exists( 'MMF_Images' ) && MMF_Images::convert_to( $file, $sidecar, $quality, 'png' === $ext );
-
-			if ( ! $ok || ! is_file( $sidecar ) ) {
-				self::$errors++;
-				MMF_Stats::increment( '' === MMF_Images::method() ? 'avatar_fail_support' : 'avatar_fail_write' );
-				MMF_Stats::increment( 'avatar_missing' );
-				self::$done[ $url ] = $url;
-
-				return $url;
-			}
 		}
 
 		$query = (string) wp_parse_url( $url, PHP_URL_QUERY );

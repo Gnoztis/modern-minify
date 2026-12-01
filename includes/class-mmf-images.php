@@ -80,7 +80,6 @@ final class MMF_Images {
 		add_filter( 'wp_generate_attachment_metadata', array( __CLASS__, 'on_metadata' ), 20, 2 );
 		add_action( 'delete_attachment', array( __CLASS__, 'on_delete' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'maybe_buffer' ), 2 );
-		add_action( 'shutdown', array( __CLASS__, 'process_queue' ) );
 		add_action( 'init', array( __CLASS__, 'sync_cron' ) );
 		add_action( self::CRON_HOOK, array( __CLASS__, 'cron_process' ) );
 		add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) );
@@ -609,69 +608,7 @@ final class MMF_Images {
 		return self::write_sidecar( $file, $target, $type, $quality, $lossless );
 	}
 
-	/**
-	 * Queues a file for conversion on shutdown, once.
-	 *
-	 * @param string $file Original path.
-	 */
-	public static function enqueue( string $file ): void {
-		if ( ! (bool) MMF_Config::get( 'image_webp_ondemand', false ) || ! is_file( $file ) ) {
-			return;
-		}
-
-		$jobs = get_option( self::JOBS_OPTION, array() );
-		$jobs = is_array( $jobs ) ? $jobs : array();
-
-		if ( in_array( $file, $jobs, true ) ) {
-			return;
-		}
-
-		$jobs[] = $file;
-		update_option( self::JOBS_OPTION, array_values( array_unique( $jobs ) ), false );
-		MMF_Stats::increment( 'convert_queued' );
-	}
-
-	/**
-	 * Converts at most two queued files after the response, under a lock.
-	 */
-	public static function process_queue(): void {
-		if ( ! (bool) MMF_Config::get( 'image_webp_ondemand', false ) ) {
-			return;
-		}
-
-		$lock = (int) get_option( self::VIEW_LOCK, 0 );
-
-		if ( $lock > 0 && ( time() - $lock ) < 60 ) {
-			return;
-		}
-
-		$jobs = get_option( self::JOBS_OPTION, array() );
-
-		if ( ! is_array( $jobs ) || array() === $jobs ) {
-			return;
-		}
-
-		update_option( self::VIEW_LOCK, time(), false );
-
-		$chunk = array_splice( $jobs, 0, 2 );
-
-		foreach ( $chunk as $file ) {
-			if ( is_string( $file ) && is_file( $file ) && ! self::usable_sidecar( $file ) ) {
-				self::convert_file( $file );
-			}
-		}
-
-		if ( array() === $jobs ) {
-			delete_option( self::JOBS_OPTION );
-		} else {
-			update_option( self::JOBS_OPTION, array_values( $jobs ), false );
-		}
-
-		update_option( self::LAST_QUEUE_OPTION, time(), false );
-		delete_option( self::VIEW_LOCK );
-	}
-
-	/**
+			/**
 	 * Whether a sidecar is valid and not older than the original.
 	 *
 	 * Cheap by design: one stat of each file and twelve bytes of the sidecar,
@@ -858,9 +795,7 @@ final class MMF_Images {
 		$file = MMF_Assets::resolve_path( $url, $ext );
 
 		if ( '' === $file || ! self::usable_sidecar( $file ) ) {
-			if ( '' !== $file && (bool) MMF_Config::get( 'image_webp_ondemand', false ) ) {
-				self::enqueue( $file );
-			} elseif ( '' !== $file ) {
+			if ( '' !== $file ) {
 				MMF_Stats::increment( 'image_missing' );
 			}
 
@@ -981,13 +916,11 @@ final class MMF_Images {
 		}
 
 
-		// Avatars are files too, and nobody should press a button for them: walk
-		// the users, convert what has no copy, and let the cron carry on next run.
-		if ( $done < 20 && function_exists( 'get_avatar_url' ) && class_exists( 'MMF_Avatars' ) ) {
+		// Avatars are files too, and nobody should press a button for them: walk the
+		// users, convert what has no copy, and let the cron carry on next run.
+		if ( $done < 20 && function_exists( 'get_avatar_url' ) ) {
 			$users = function_exists( 'get_users' ) ? get_users( array( 'fields' => 'ID', 'number' => 200 ) ) : array();
-			$saved = isset( $_SERVER['HTTP_ACCEPT'] ) ? (string) $_SERVER['HTTP_ACCEPT'] : '';
-
-			$_SERVER['HTTP_ACCEPT'] = 'image/webp';
+			$jpg   = (int) MMF_Config::get( 'avatar_quality', 75 );
 
 			foreach ( (array) $users as $user_id ) {
 				if ( ( microtime( true ) - $start ) > 20 ) {
@@ -996,12 +929,21 @@ final class MMF_Images {
 
 				$url = get_avatar_url( (int) $user_id, array( 'size' => 96 ) );
 
-				if ( is_string( $url ) && '' !== $url && MMF_Avatars::webp_url( $url ) !== $url ) {
+				if ( ! is_string( $url ) || '' === $url ) {
+					continue;
+				}
+
+				$ext  = strtolower( (string) pathinfo( (string) wp_parse_url( $url, PHP_URL_PATH ), PATHINFO_EXTENSION ) );
+				$file = in_array( $ext, array( 'jpg', 'jpeg', 'png' ), true ) ? MMF_Assets::resolve_path( $url, $ext ) : '';
+
+				if ( '' === $file || ! is_file( $file ) || self::usable_sidecar( $file ) ) {
+					continue;
+				}
+
+				if ( self::convert_to( $file, self::sidecar( $file ), $jpg, 'png' === $ext ) ) {
 					$done++;
 				}
 			}
-
-			$_SERVER['HTTP_ACCEPT'] = $saved;
 		}
 
 		if ( 0 === $done ) {
@@ -1049,39 +991,7 @@ final class MMF_Images {
 		}
 	}
 
-	/**
-	 * Number of image files without a usable WebP copy, capped for speed.
-	 *
-	 * The counter on the screen used to be a request counter: the same missing
-	 * file seen a thousand times looked like a thousand files. This walks the
-	 * disk instead, stops at the cap and reports real files.
-	 *
-	 * @param int $limit Maximum files to inspect.
-	 * @return array{missing:int,checked:int,capped:bool}
-	 */
-	public static function pending_on_disk( int $limit = 5000 ): array {
-		$missing = 0;
-		$checked = 0;
-		$capped  = false;
-		$start   = microtime( true );
-
-		foreach ( self::image_files_on_disk() as $file ) {
-			$checked++;
-
-			if ( ! self::usable_sidecar( $file ) ) {
-				$missing++;
-			}
-
-			if ( $checked >= $limit || ( microtime( true ) - $start ) > 4 ) {
-				$capped = true;
-				break;
-			}
-		}
-
-		return array( 'missing' => $missing, 'checked' => $checked, 'capped' => $capped );
-	}
-
-	/**
+		/**
 	 * Converts image files found on disk until the budget runs out.
 	 *
 	 * @param int $seconds Time budget.
