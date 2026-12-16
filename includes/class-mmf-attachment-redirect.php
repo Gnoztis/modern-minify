@@ -47,7 +47,11 @@ final class MMF_Attachment_Redirect {
             return;
         }
 
-        $post = get_page_by_path( $matches[1], OBJECT, 'post' );
+        // get_page_by_path() wants the post path, not the URL path: for a post
+        // /update/<slug>/ the post path is just <slug>. Asking for the full path
+        // was the first version and it found nothing, so the 404 stayed.
+        $slug = basename( $matches[1] );
+        $post = '' !== $slug ? get_page_by_path( $slug, OBJECT, 'post' ) : null;
 
         if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status ) {
             return;
@@ -56,6 +60,14 @@ final class MMF_Attachment_Redirect {
         $url = get_permalink( $post );
 
         if ( ! is_string( $url ) || '' === $url ) {
+            return;
+        }
+
+        // Only when the address really is this post plus /image: another rewrite
+        // that happens to end the same way must not be redirected to a guess.
+        $target_path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+
+        if ( ( $target_path . '/image' ) !== $path ) {
             return;
         }
 
