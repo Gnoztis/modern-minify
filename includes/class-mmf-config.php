@@ -292,6 +292,12 @@ final class MMF_Config {
 			// serving it as one more file. Above the threshold it stays a file.
 			// jQuery Migrate is legacy: modern themes do not need it, and it is a
 			// separate request plus console noise. Front-end only.
+			// Old attachment-page URLs (/post-slug/image) are gone since attachment
+			// pages were disabled; send them to the post instead of a 404.
+			'redirect_attachment_links' => array(
+				'type'    => 'bool',
+				'default' => true,
+			),
 			'remove_jquery_migrate'  => array(
 				'type'    => 'bool',
 				'default' => true,

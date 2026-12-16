@@ -485,7 +485,7 @@ final class MMF_Admin {
 			'settings'   => array( 'minify_html', 'minify_inline', 'disable_when_logged_in', 'remove_generator', 'remove_emoji', 'ver_mode', 'disable_gravatar' ),
 			'advisor'    => array(),
 			'images'     => array( 'image_webp', 'webp_require_accept', 'image_quality_jpeg', 'image_png_lossless', 'image_quality_png', 'avatar_webp', 'avatar_quality' ),
-			'advanced'   => array( 'cache_ttl', 'cache_max_files', 'cache_max_size', 'test_mode', 'debug', 'merge_max_files', 'merge_max_size' ),
+			'advanced'   => array( 'cache_ttl', 'cache_max_files', 'cache_max_size', 'test_mode', 'debug', 'merge_max_files', 'merge_max_size', 'redirect_attachment_links' ),
 		);
 	}
 
@@ -512,7 +512,11 @@ final class MMF_Admin {
 				__( 'Откладывать все скрипты (если хоть один исключён — не откладывается ничего)', 'modern-minify' ),
 				__( 'Режим «всё или ничего»: если хотя бы один внешний скрипт остаётся обычным (исключение, async, module, внешний домен), defer не применяется ни к кому. Причина видна на «Статусе».', 'modern-minify' ),
 			),
-			'remove_jquery_migrate'  => array(
+			'redirect_attachment_links' => array(
+			__( 'Редирект старых адресов вложений', 'modern-minify' ),
+			__( 'URL вида /update/слаг-записи/image отдают 404, когда страницы вложений отключены. Включено — такой адрес отвечает 301 на саму запись.', 'modern-minify' ),
+		),
+		'remove_jquery_migrate'  => array(
 				__( 'Убирать jQuery Migrate', 'modern-minify' ),
 				__( 'jQuery Migrate не нужен современным темам; включите, если появились предупреждения от старого кода. Админка не затрагивается.', 'modern-minify' ),
 			),

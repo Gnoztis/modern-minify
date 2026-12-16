@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Modern Minify
  * Description:       Минификация CSS, JS и HTML, асинхронная загрузка файлов и обработка Google Fonts.
- * Version:           0.8.49
+ * Version:           0.8.50
  * Requires at least: 7.0
  * Tested up to:      7.1
  * Requires PHP:      8.0
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MMF_VERSION', '0.8.49' );
+define( 'MMF_VERSION', '0.8.50' );
 
 /**
  * Cache-signature version of the minifiers.
@@ -49,6 +49,7 @@ require_once MMF_DIR . 'includes/class-mmf-stats.php';
 require_once MMF_DIR . 'includes/class-mmf-conflicts.php';
 require_once MMF_DIR . 'includes/class-mmf-notices.php';
 require_once MMF_DIR . 'includes/class-mmf-frontend.php';
+require_once MMF_DIR . 'includes/class-mmf-attachment-redirect.php';
 require_once MMF_DIR . 'includes/class-mmf-version-hide.php';
 require_once MMF_DIR . 'includes/class-mmf-gravatar.php';
 require_once MMF_DIR . 'includes/class-mmf-avatars.php';
@@ -66,6 +67,7 @@ require_once MMF_DIR . 'includes/class-mmf-github-updater.php';
  */
 function mmf_bootstrap(): void {
 	MMF_Cache::register_hooks();
+MMF_Attachment_Redirect::register_hooks();
 	MMF_Admin::register_hooks();
 	MMF_Admin_Bar::register_hooks();
 	MMF_Gravatar::register_hooks();
