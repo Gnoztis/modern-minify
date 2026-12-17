@@ -48,30 +48,64 @@ final class MMF_Attachment_Redirect {
         }
 
         // get_page_by_path() wants the post path, not the URL path: for a post
-        // /update/<slug>/ the post path is just <slug>. Asking for the full path
-        // was the first version and it found nothing, so the 404 stayed.
+        // /update/<slug>/ the post path is just <slug>.
         $slug = basename( $matches[1] );
         $post = '' !== $slug ? get_page_by_path( $slug, OBJECT, 'post' ) : null;
 
-        if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status ) {
+        // The post branch must not end the function: /tag/<slug>/image names no
+        // post, and returning here is what left the tag URL unredirected.
+        if ( $post instanceof WP_Post && 'publish' === $post->post_status ) {
+            $url = get_permalink( $post );
+
+            if ( is_string( $url ) && '' !== $url ) {
+                // Only when the address really is this post plus /image: another
+                // rewrite with the same ending must not be redirected to a guess.
+                $target_path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+
+                if ( ( $target_path . '/image' ) === $path ) {
+                    wp_safe_redirect( $url, 301 );
+                    exit;
+                }
+            }
+        }
+
+        // The same suffix appears on taxonomy archives: /tag/<slug>/image was the
+        // archive URL plus a stale child segment. The segment before the slug
+        // tells which taxonomy base it is.
+        $segments = explode( '/', $matches[1] );
+        $slug     = (string) end( $segments );
+        $base     = count( $segments ) > 1 ? (string) $segments[ count( $segments ) - 2 ] : '';
+
+        if ( '' === $slug || '' === $base ) {
             return;
         }
 
-        $url = get_permalink( $post );
+        foreach ( get_taxonomies( array( 'public' => true ), 'objects' ) as $taxonomy ) {
+            $rewrite = isset( $taxonomy->rewrite ) && is_array( $taxonomy->rewrite ) ? $taxonomy->rewrite : array();
+            $tax_base = isset( $rewrite['slug'] ) ? (string) $rewrite['slug'] : (string) $taxonomy->name;
 
-        if ( ! is_string( $url ) || '' === $url ) {
-            return;
+            if ( $tax_base !== $base ) {
+                continue;
+            }
+
+            $term = get_term_by( 'slug', $slug, $taxonomy->name );
+
+            if ( ! $term instanceof WP_Term ) {
+                continue;
+            }
+
+            $term_url = get_term_link( $term );
+
+            if ( is_wp_error( $term_url ) || ! is_string( $term_url ) ) {
+                continue;
+            }
+
+            $term_path = trim( (string) wp_parse_url( $term_url, PHP_URL_PATH ), '/' );
+
+            if ( ( $term_path . '/image' ) === $path ) {
+                wp_safe_redirect( $term_url, 301 );
+                exit;
+            }
         }
-
-        // Only when the address really is this post plus /image: another rewrite
-        // that happens to end the same way must not be redirected to a guess.
-        $target_path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
-
-        if ( ( $target_path . '/image' ) !== $path ) {
-            return;
-        }
-
-        wp_safe_redirect( $url, 301 );
-        exit;
     }
 }
