@@ -195,6 +195,17 @@ final class MMF_Avatars {
 
 		$file = MMF_Assets::resolve_path( $url, $ext );
 
+		// Avatar WebP sidecar in S3 (or uploaded on demand).
+		if ( '' !== $file ) {
+			$s3 = MMF_Cache::s3_url( $file . '.webp' );
+			if ( '' !== $s3 ) {
+				self::$done[ $url ] = $s3;
+
+				return $s3;
+			}
+		}
+
+
 		if ( '' === $file || ! is_file( $file ) ) {
 			MMF_Stats::increment( MMF_Assets::is_local_url( $url ) ? 'avatar_fail_missing' : 'avatar_fail_external' );
 

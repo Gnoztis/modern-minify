@@ -745,4 +745,30 @@ final class MMF_Cache {
 	private static function safe_file_name( string $name ): bool {
 		return 1 === preg_match( '/^[a-z0-9][a-z0-9._-]{0,127}$/', $name );
 	}
+
+	/**
+	 * S3 URL for a local uploads URL via the S3 Media public API. Falls back to
+	 * an on-demand offload for files that still exist locally. '' when not S3-backed.
+	 */
+	public static function s3_url( string $url ): string {
+		if ( ! function_exists( 's3m_storage' ) || '' === $url ) {
+			return '';
+		}
+		$uploads = wp_upload_dir( null, false );
+		$baseurl = trailingslashit( (string) ( $uploads['baseurl'] ?? '' ) );
+		$basedir = trailingslashit( (string) ( $uploads['basedir'] ?? '' ) );
+		if ( '' === $baseurl || 0 !== strpos( $url, $baseurl ) ) {
+			return '';
+		}
+		$path = $basedir . ltrim( substr( $url, strlen( $baseurl ) ), '/' );
+		$s3   = s3m_storage()->file_url( $path );
+		if ( '' !== $s3 ) {
+			return $s3;
+		}
+		if ( is_file( $path ) ) {
+			$r = s3m_storage()->offload_file( $path );
+			return (string) ( $r['url'] ?? '' );
+		}
+		return '';
+	}
 }

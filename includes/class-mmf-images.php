@@ -794,6 +794,14 @@ final class MMF_Images {
 
 		$file = MMF_Assets::resolve_path( $url, $ext );
 
+		// Sidecar already in S3 (or uploaded on demand): its public URL is the WebP URL.
+		if ( '' !== $file ) {
+			$s3 = MMF_Cache::s3_url( self::sidecar( $file ) );
+			if ( '' !== $s3 ) {
+				return $s3;
+			}
+		}
+
 		if ( '' === $file || ! self::usable_sidecar( $file ) ) {
 			if ( '' !== $file ) {
 				MMF_Stats::increment( 'image_missing' );

@@ -418,7 +418,13 @@ final class MMF_Fonts {
 	private static function font_url_of( string $name ): string {
 		$base = self::font_base_url();
 
-		return '' !== $base ? $base . $name : '';
+		if ( '' === $base ) {
+			return '';
+		}
+
+		$s3 = MMF_Cache::s3_url( $base . $name );
+
+		return '' !== $s3 ? $s3 : $base . $name;
 	}
 
 	private static function localize( string $href, string $method ): string {
