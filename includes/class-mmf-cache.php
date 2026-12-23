@@ -261,6 +261,16 @@ final class MMF_Cache {
 			return '';
 		}
 
+		// S3 Media: a cache file uploaded there is served from S3.
+		if ( function_exists( 's3m_storage' ) ) {
+			$path = self::path( $hash, $type, $label );
+			$url  = '' !== $path ? s3m_storage()->file_url( $path ) : '';
+
+			if ( '' !== $url ) {
+				return $url;
+			}
+		}
+
 		return trailingslashit( $base ) . $name;
 	}
 
@@ -325,6 +335,11 @@ final class MMF_Cache {
 			if ( false === $existing ) {
 				return false;
 			}
+		}
+
+		// S3 Media: upload the fresh cache file right away (sync PUT + verify).
+		if ( function_exists( 's3m_storage' ) ) {
+			s3m_storage()->offload_file( $path, 'css' === $type ? 'text/css' : 'application/javascript' );
 		}
 
 		return array(
