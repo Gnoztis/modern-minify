@@ -303,7 +303,12 @@ final class MMF_Cache {
 	public static function has( string $hash, string $type, string $label = '' ): bool {
 		$path = self::path( $hash, $type, $label );
 
-		return '' !== $path && is_readable( $path );
+		if ( '' !== $path && is_readable( $path ) ) {
+			return true;
+		}
+
+		// The local file is removed after the S3 upload: the mapping still proves the cache entry.
+		return '' !== $path && function_exists( 's3m_storage' ) && '' !== s3m_storage()->file_url( $path );
 	}
 
 	/**
